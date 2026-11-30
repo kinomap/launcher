@@ -14,20 +14,6 @@
           "focus": true,
           "label": "ВОЙТИ В KINOSOTA LAUNCHER",
           "action": "[settings:validate_links:0|link:http://www.kinosota.devs.surf]"
-        },
-        {
-          "id": "open-kinosota-lite-direct",
-          "type": "button",
-          "layout": "0,1,12,1",
-          "label": "Прямой запуск для старых Samsung (Orsay) — без промежуточного лаунчера",
-          "action": "[settings:validate_links:0|link:http://watch.scenrix.com/tv/lite]"
-        },
-        {
-          "id": "open-kinosota-lite-debug",
-          "type": "button",
-          "layout": "0,2,12,1",
-          "label": "Прямой запуск + экранная диагностика (debug)",
-          "action": "[settings:validate_links:0|link:http://watch.scenrix.com/tv/lite?debug=1]"
         }
       ]
     }
