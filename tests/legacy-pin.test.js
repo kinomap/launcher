@@ -25,7 +25,7 @@ function boot(opts) {
   opts = opts || {};
   var elements = {};
   var listeners = { document: {}, window: {} };
-  var store = opts.storage === false ? null : {};
+  var store = opts.storage === false ? null : (opts.store || {});
   var navigations = [];
   var xhrs = [];
   var timers = [];
@@ -51,7 +51,7 @@ function boot(opts) {
 
   var win = {
     navigator: { userAgent: opts.ua || ORSAY, appVersion: opts.ua ? '' : 'Maple' },
-    location: { search: '', assign: function (u) { navigations.push(u); }, href: '' },
+    location: { search: opts.search || '', assign: function (u) { navigations.push(u); }, href: '' },
     history: { length: 1, back: function () { navigations.push('BACK'); } },
     addEventListener: function (n, f) { listeners.window[n] = f; },
     TVXInteractionPlugin: opts.tvx ? { executeAction: function (a) { navigations.push('TVX:' + a); } } : undefined
@@ -93,7 +93,17 @@ function boot(opts) {
 var tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 
-var GOOD = { ok: true, lan_url: 'http://192.168.0.143:18470/tv/KeyKeyKey123/lite/', tv_token: 'eyJ.tv.token', device: { id: 'x' } };
+var LAN = 'http://192.168.0.143:18470/tv/KeyKeyKey123/lite/';
+var GOOD = { ok: true, lan_url: LAN, pair_ticket: 'T'.repeat(32), expires_in: 120 };
+var CONFIRMED = { ok: true, tv_token: 'eyJ.tv.token', device: { id: 'x' } };
+// claim -> LAN probe (/health) -> confirm-claim over the LAN -> open the bridge
+function finishPairing(tv, claimBody, tokenOut) {
+  tv.xhrs[0].reply(200, claimBody || GOOD);
+  var lan = (claimBody && claimBody.lan_url) || LAN;
+  tv.xhrs[1].reply(200, { ok: true });
+  tv.xhrs[2].reply(200, { ok: true, tv_token: tokenOut || 'eyJ.tv.token' });
+  return lan;
+}
 
 test('an old TV gets the code screen, a modern one the normal page', function () {
   var tv = boot();
@@ -175,7 +185,7 @@ test('Connect with fewer than 6 digits asks for 6 and sends nothing', function (
   assert(/6/.test(tv.status()) && tv.statusClass() === 'error');
 });
 
-test('a good code posts JSON to the claim endpoint and opens the LAN url with the token in the fragment', function () {
+test('a good code: claim, LAN probe, confirm over the LAN, then the bridge opens with the token in the fragment', function () {
   var tv = boot();
   tv.type('482917');
   tv.ctx.legacyPadPress('ok');
@@ -190,7 +200,18 @@ test('a good code posts JSON to the claim endpoint and opens the LAN url with th
   assert.strictEqual(body.device_name, 'Samsung Orsay TV');
   assert.strictEqual(tv.store.kinosota_tv_device_id, body.device_id);
   x.reply(200, GOOD);
-  assert.deepStrictEqual(tv.navigations, ['http://192.168.0.143:18470/tv/KeyKeyKey123/lite/#tv_token=eyJ.tv.token']);
+  assert.deepStrictEqual(tv.navigations, []);  // nothing opens before the LAN is proven
+  assert.strictEqual(tv.xhrs[1].method, 'GET');
+  assert.strictEqual(tv.xhrs[1].url, 'http://192.168.0.143:18470/tv/KeyKeyKey123/health');
+  assert.strictEqual(tv.store.kinosota_tv_bridge_token, undefined);
+  tv.xhrs[1].reply(200, { ok: true });
+  var c = tv.xhrs[2];
+  assert.strictEqual(c.method, 'POST');
+  assert.strictEqual(c.url, 'http://192.168.0.143:18470/tv/KeyKeyKey123/api/v1/desktop/tv-bridge/confirm-claim');
+  assert.deepStrictEqual(JSON.parse(c.body), { pair_ticket: GOOD.pair_ticket, device_id: body.device_id });
+  c.reply(200, CONFIRMED);
+  assert.deepStrictEqual(tv.navigations, [LAN + '?d=' + tv.store.kinosota_tv_device_id + '#tv_token=eyJ.tv.token']);
+  assert.strictEqual(tv.store.kinosota_tv_bridge_token, 'eyJ.tv.token');  // the TV remembers it: no code next time
   assert.strictEqual(tv.statusClass(), 'ok');
 });
 
@@ -250,16 +271,17 @@ test('a server answer with a non-LAN address is never opened (open-redirect guar
     var tv = boot();
     tv.type('482917');
     tv.ctx.legacyPadPress('ok');
-    tv.xhrs[0].reply(200, { ok: true, lan_url: url, tv_token: 't' });
+    tv.xhrs[0].reply(200, { ok: true, lan_url: url, pair_ticket: 'T'.repeat(32) });
     assert.deepStrictEqual(tv.navigations, [], url);
+    assert.strictEqual(tv.xhrs.length, 1, 'no LAN request to ' + url);
     assert.strictEqual(tv.statusClass(), 'error');
   });
   ['http://10.0.0.5:1024/tv/abcdef/lite/', 'http://172.16.0.1:18470/tv/KeyKeyKey123/lite/', 'http://169.254.1.2:18470/tv/KeyKeyKey123/lite/'].forEach(function (url) {
     var tv = boot();
     tv.type('482917');
     tv.ctx.legacyPadPress('ok');
-    tv.xhrs[0].reply(200, { ok: true, lan_url: url, tv_token: 'a b' });
-    assert.deepStrictEqual(tv.navigations, [url + '#tv_token=a%20b'], url);
+    finishPairing(tv, { ok: true, lan_url: url, pair_ticket: 'T'.repeat(32) }, 'a b');
+    assert.deepStrictEqual(tv.navigations, [url + '?d=' + tv.store.kinosota_tv_device_id + '#tv_token=a%20b'], url);
   });
 });
 
@@ -267,8 +289,8 @@ test('inside MSX the address is opened through the interaction plugin', function
   var tv = boot({ tvx: true });
   tv.type('482917');
   tv.ctx.legacyPadPress('ok');
-  tv.xhrs[0].reply(200, GOOD);
-  assert.deepStrictEqual(tv.navigations, ['TVX:link:http://192.168.0.143:18470/tv/KeyKeyKey123/lite/#tv_token=eyJ.tv.token']);
+  finishPairing(tv);
+  assert.deepStrictEqual(tv.navigations, ['TVX:link:' + LAN + '?d=' + tv.store.kinosota_tv_device_id + '#tv_token=eyJ.tv.token']);
 });
 
 test('a second press while a request is running does not send twice and input is frozen', function () {
@@ -281,7 +303,7 @@ test('a second press while a request is running does not send twice and input is
   assert.strictEqual(tv.pin(), '482917');
 });
 
-test('claim timeout fallback and unreachable LAN PC show firewall guidance instead of hanging', function () {
+test('claim timeout fallback and an unreachable LAN PC show firewall guidance and bind nothing', function () {
   var stuck = boot();
   stuck.type('482917');
   stuck.ctx.legacyPadPress('ok');
@@ -295,14 +317,114 @@ test('claim timeout fallback and unreachable LAN PC show firewall guidance inste
   thrown.ctx.legacyPadPress('ok');
   assert(thrown.status().indexOf('Нет связи') !== -1 && thrown.statusClass() === 'error');
 
-  var blocked = boot({ tvx: true });
-  blocked.type('482917');
-  blocked.ctx.legacyPadPress('ok');
-  blocked.xhrs[0].reply(200, GOOD);
-  assert.strictEqual(blocked.statusClass(), 'ok');
-  blocked.flushTimers(8000);
-  assert(blocked.status().indexOf('файрвол') !== -1 && blocked.statusClass() === 'error');
-  assert.strictEqual(blocked.pin(), '');
+  [0, 404].forEach(function (healthStatus) {
+    var blocked = boot({ tvx: true });
+    blocked.type('482917');
+    blocked.ctx.legacyPadPress('ok');
+    blocked.xhrs[0].reply(200, GOOD);
+    blocked.xhrs[1].reply(healthStatus, healthStatus ? '' : null);
+    assert(blocked.status().indexOf('файрвол') !== -1 && blocked.statusClass() === 'error', 'health ' + healthStatus);
+    assert.strictEqual(blocked.xhrs.length, 2, 'no confirm-claim, so no slot is taken');
+    assert.deepStrictEqual(blocked.navigations, []);
+    assert.strictEqual(blocked.pin(), '482917');  // the code is still valid: Connect retries
+    assert.strictEqual(blocked.store.kinosota_tv_bridge_token, undefined);
+  });
+  var slow = boot();
+  slow.type('482917');
+  slow.ctx.legacyPadPress('ok');
+  slow.xhrs[0].reply(200, GOOD);
+  slow.flushTimers(5000);  // the LAN probe never answers
+  assert(slow.status().indexOf('файрвол') !== -1);
+});
+
+test('a failed confirmation (limit / expired ticket) is explained and nothing opens', function () {
+  var tv = boot();
+  tv.type('482917');
+  tv.ctx.legacyPadPress('ok');
+  tv.xhrs[0].reply(200, GOOD);
+  tv.xhrs[1].reply(200, { ok: true });
+  tv.xhrs[2].reply(409, { detail: { code: 'TV_DEVICE_LIMIT_REACHED' } });
+  assert(tv.status().indexOf('2 телевизора') !== -1 && tv.statusClass() === 'error');
+  assert.deepStrictEqual(tv.navigations, []);
+  var late = boot();
+  late.type('482917');
+  late.ctx.legacyPadPress('ok');
+  late.xhrs[0].reply(200, GOOD);
+  late.xhrs[1].reply(200, { ok: true });
+  late.xhrs[2].reply(404, { detail: { code: 'PAIR_TICKET_INVALID' } });
+  assert(late.status().indexOf('Код не подходит') !== -1);
+});
+
+test('a bridge page that does not open is explained but the screen is not wiped', function () {
+  var tv = boot();
+  tv.type('482917');
+  tv.ctx.legacyPadPress('ok');
+  finishPairing(tv);
+  tv.flushTimers(12000);
+  assert(tv.status().indexOf('Нажмите «Подключить»') !== -1 && tv.statusClass() === 'error');
+});
+
+var RECONNECT_URL = 'http://watch.scenrix.com/api/v1/tv/bridge/reconnect';
+function paired() { return { store: { kinosota_tv_device_id: 'tv-0123456789abcdef', kinosota_tv_bridge_token: 'old.tv.token' } }; }
+
+test('a TV that is already bound reconnects at once WITHOUT a code', function () {
+  var tv = boot(paired());
+  assert.strictEqual(tv.xhrs.length, 1);
+  var x = tv.xhrs[0];
+  assert.strictEqual(x.url, RECONNECT_URL);
+  assert.deepStrictEqual(JSON.parse(x.body), { tv_token: 'old.tv.token', device_id: 'tv-0123456789abcdef' });
+  assert(tv.status().indexOf('уже привязан') !== -1);
+  x.reply(200, { status: 'ready', lan_url: LAN, tv_token: 'new.tv.token' });
+  assert.strictEqual(tv.xhrs[1].url, 'http://192.168.0.143:18470/tv/KeyKeyKey123/health');
+  assert.deepStrictEqual(tv.navigations, []);
+  tv.xhrs[1].reply(200, { ok: true });
+  assert.deepStrictEqual(tv.navigations, [LAN + '?d=tv-0123456789abcdef#tv_token=new.tv.token']);
+  assert.strictEqual(tv.store.kinosota_tv_bridge_token, 'new.tv.token');
+});
+
+test('reconnect: PC bridge off -> clear message, token kept, Connect retries; new code still works', function () {
+  var tv = boot(paired());
+  tv.xhrs[0].reply(409, { detail: { code: 'BRIDGE_OFFLINE' } });
+  assert(tv.status().indexOf('ПК-мост не запущен') !== -1 && tv.statusClass() === 'error');
+  assert.strictEqual(tv.store.kinosota_tv_bridge_token, 'old.tv.token');
+  tv.ctx.legacyPadPress('ok');  // no digits typed: retry the reconnect
+  assert.strictEqual(tv.xhrs.length, 2);
+  assert.strictEqual(tv.xhrs[1].url, RECONNECT_URL);
+  tv.xhrs[1].reply(409, { detail: { code: 'BRIDGE_OFFLINE' } });
+  tv.type('482917');  // a different account / a new code
+  tv.ctx.legacyPadPress('ok');
+  assert.strictEqual(tv.xhrs[2].url, 'http://watch.scenrix.com/api/v1/tv/bridge/claim');
+});
+
+test('reconnect: an unbound TV drops its token and asks for a new code', function () {
+  var tv = boot(paired());
+  tv.xhrs[0].reply(401, { detail: { code: 'TV_DEVICE_REVOKED' } });
+  assert(tv.status().indexOf('отвязан') !== -1 && tv.statusClass() === 'error');
+  assert.strictEqual(tv.store.kinosota_tv_bridge_token, '');
+  tv.ctx.legacyPadPress('ok');
+  assert.strictEqual(tv.xhrs.length, 1);  // no more reconnect attempts with a dead token
+  assert(tv.status().indexOf('6') !== -1);
+});
+
+test('reconnect: LAN unreachable shows firewall guidance and opens nothing; no internet is explained', function () {
+  var tv = boot(paired());
+  tv.xhrs[0].reply(200, { status: 'ready', lan_url: LAN, tv_token: 'new.tv.token' });
+  tv.xhrs[1].reply(0, '');
+  assert(tv.status().indexOf('файрвол') !== -1);
+  assert.deepStrictEqual(tv.navigations, []);
+  assert.strictEqual(tv.store.kinosota_tv_bridge_token, 'old.tv.token');
+  var off = boot(paired());
+  off.xhrs[0].reply(0, '');
+  assert(off.status().indexOf('Нет связи') !== -1);
+});
+
+test('debug=1 prints pairing steps without codes or tokens', function () {
+  var tv = boot({ search: '?debug=1' });
+  tv.type('482917');
+  tv.ctx.legacyPadPress('ok');
+  tv.xhrs[0].reply(200, GOOD);
+  var text = tv.el('legacy-debug').innerText;
+  assert(text.indexOf('/api/v1/tv/bridge/claim -> 200') !== -1 && text.indexOf('482917') === -1);
 });
 
 var failed = 0;
