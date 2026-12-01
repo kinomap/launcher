@@ -210,7 +210,7 @@ test('a good code: claim, LAN probe, confirm over the LAN, then the bridge opens
   assert.strictEqual(c.url, 'http://192.168.0.143:18470/tv/KeyKeyKey123/api/v1/desktop/tv-bridge/confirm-claim');
   assert.deepStrictEqual(JSON.parse(c.body), { pair_ticket: GOOD.pair_ticket, device_id: body.device_id });
   c.reply(200, CONFIRMED);
-  assert.deepStrictEqual(tv.navigations, [LAN + '#tv_token=eyJ.tv.token']);
+  assert.deepStrictEqual(tv.navigations, [LAN + '?d=' + tv.store.kinosota_tv_device_id + '#tv_token=eyJ.tv.token']);
   assert.strictEqual(tv.store.kinosota_tv_bridge_token, 'eyJ.tv.token');  // the TV remembers it: no code next time
   assert.strictEqual(tv.statusClass(), 'ok');
 });
@@ -281,7 +281,7 @@ test('a server answer with a non-LAN address is never opened (open-redirect guar
     tv.type('482917');
     tv.ctx.legacyPadPress('ok');
     finishPairing(tv, { ok: true, lan_url: url, pair_ticket: 'T'.repeat(32) }, 'a b');
-    assert.deepStrictEqual(tv.navigations, [url + '#tv_token=a%20b'], url);
+    assert.deepStrictEqual(tv.navigations, [url + '?d=' + tv.store.kinosota_tv_device_id + '#tv_token=a%20b'], url);
   });
 });
 
@@ -290,7 +290,7 @@ test('inside MSX the address is opened through the interaction plugin', function
   tv.type('482917');
   tv.ctx.legacyPadPress('ok');
   finishPairing(tv);
-  assert.deepStrictEqual(tv.navigations, ['TVX:link:' + LAN + '#tv_token=eyJ.tv.token']);
+  assert.deepStrictEqual(tv.navigations, ['TVX:link:' + LAN + '?d=' + tv.store.kinosota_tv_device_id + '#tv_token=eyJ.tv.token']);
 });
 
 test('a second press while a request is running does not send twice and input is frozen', function () {
@@ -378,7 +378,7 @@ test('a TV that is already bound reconnects at once WITHOUT a code', function ()
   assert.strictEqual(tv.xhrs[1].url, 'http://192.168.0.143:18470/tv/KeyKeyKey123/health');
   assert.deepStrictEqual(tv.navigations, []);
   tv.xhrs[1].reply(200, { ok: true });
-  assert.deepStrictEqual(tv.navigations, [LAN + '#tv_token=new.tv.token']);
+  assert.deepStrictEqual(tv.navigations, [LAN + '?d=tv-0123456789abcdef#tv_token=new.tv.token']);
   assert.strictEqual(tv.store.kinosota_tv_bridge_token, 'new.tv.token');
 });
 
