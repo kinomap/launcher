@@ -28,6 +28,7 @@ function boot(opts) {
   var store = opts.storage === false ? null : {};
   var navigations = [];
   var xhrs = [];
+  var timers = [];
 
   function el(id) {
     if (!elements[id]) {
@@ -44,7 +45,8 @@ function boot(opts) {
   function XHR() { this.headers = {}; this.readyState = 0; this.status = 0; this.responseText = ''; xhrs.push(this); }
   XHR.prototype.open = function (m, u) { this.method = m; this.url = u; };
   XHR.prototype.setRequestHeader = function (k, v) { this.headers[k] = v; };
-  XHR.prototype.send = function (body) { this.body = body; };
+  XHR.prototype.send = function (body) { if (opts.xhrThrow) throw new Error('blocked'); this.body = body; };
+  XHR.prototype.abort = function () { this.aborted = true; };
   XHR.prototype.reply = function (status, data) { this.readyState = 4; this.status = status; this.responseText = typeof data === 'string' ? data : JSON.stringify(data); this.onreadystatechange(); };
 
   var win = {
@@ -63,13 +65,21 @@ function boot(opts) {
     addEventListener: function (n, f) { listeners.document[n] = f; }
   };
   win.window = win;
-  var ctx = vm.createContext({ window: win, document: doc, navigator: win.navigator, XMLHttpRequest: XHR, setTimeout: function () { return 1; }, JSON: JSON, Math: Math, Date: Date, encodeURIComponent: encodeURIComponent, parseInt: parseInt, String: String, console: console });
+  var ctx = vm.createContext({
+    window: win, document: doc, navigator: win.navigator, XMLHttpRequest: XHR,
+    setTimeout: function (fn, ms) { var id = timers.length + 1; timers.push({ id: id, fn: fn, ms: ms, cleared: false }); return id; },
+    clearTimeout: function (id) { timers.forEach(function (t) { if (t.id === id) t.cleared = true; }); },
+    JSON: JSON, Math: Math, Date: Date, encodeURIComponent: encodeURIComponent, parseInt: parseInt, String: String, console: console
+  });
   vm.runInContext(src, ctx);
   if (listeners.window.load) listeners.window.load();
   if (listeners.window.pageshow) listeners.window.pageshow();
 
   var api = {
-    el: el, navigations: navigations, xhrs: xhrs, store: store, win: win,
+    el: el, navigations: navigations, xhrs: xhrs, store: store, win: win, timers: timers,
+    flushTimers: function (minMs) {
+      timers.slice().forEach(function (t) { if (!t.cleared && t.ms >= (minMs || 0)) { t.cleared = true; t.fn(); } });
+    },
     key: function (props) { var prevented = false; listeners.document.keydown({ keyCode: props.code || 0, which: props.code || 0, key: props.key, preventDefault: function () { prevented = true; } }); return prevented; },
     type: function (digits) { for (var i = 0; i < digits.length; i++) api.key({ key: digits.charAt(i), code: 48 + Number(digits.charAt(i)) }); },
     pin: function () { var s = ''; for (var i = 0; i < 6; i++) s += el('pin-cell-' + i).innerText; return s; },
@@ -269,6 +279,30 @@ test('a second press while a request is running does not send twice and input is
   tv.type('1');
   assert.strictEqual(tv.xhrs.length, 1);
   assert.strictEqual(tv.pin(), '482917');
+});
+
+test('claim timeout fallback and unreachable LAN PC show firewall guidance instead of hanging', function () {
+  var stuck = boot();
+  stuck.type('482917');
+  stuck.ctx.legacyPadPress('ok');
+  stuck.flushTimers(16000);
+  assert.strictEqual(stuck.xhrs[0].aborted, true);
+  assert(stuck.status().indexOf('Нет связи') !== -1 && stuck.statusClass() === 'error');
+  assert.strictEqual(stuck.pin(), '');
+
+  var thrown = boot({ xhrThrow: true });
+  thrown.type('482917');
+  thrown.ctx.legacyPadPress('ok');
+  assert(thrown.status().indexOf('Нет связи') !== -1 && thrown.statusClass() === 'error');
+
+  var blocked = boot({ tvx: true });
+  blocked.type('482917');
+  blocked.ctx.legacyPadPress('ok');
+  blocked.xhrs[0].reply(200, GOOD);
+  assert.strictEqual(blocked.statusClass(), 'ok');
+  blocked.flushTimers(8000);
+  assert(blocked.status().indexOf('файрвол') !== -1 && blocked.statusClass() === 'error');
+  assert.strictEqual(blocked.pin(), '');
 });
 
 var failed = 0;
