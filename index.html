@@ -216,69 +216,16 @@
         #pin-status { height: 26px; margin: 4px 0; font-size: 19px; color: #94a3b8; }
         #pin-status.error { color: #ff7a7a; }
         #pin-status.ok { color: #00ff88; }
+        /* Single-screen start (strict old-WebKit CSS). The head script sets html.is-legacy + is-legacy-pin|is-legacy-conn before the first paint. */
+        html.is-legacy #main-page { display: none; }
+        html.is-legacy-pin #legacy-screen { display: block; }
+        #legacy-connecting { display: none; padding: 120px 40px 0 40px; text-align: center; color: #e2e8f0; font-size: 26px; line-height: 1.3; }
+        html.is-legacy-conn #legacy-connecting { display: block; }
+        #legacy-connecting .lg-brand { font-size: 40px; font-weight: bold; letter-spacing: 6px; color: #00d2ff; margin-bottom: 16px; }
+        #legacy-connecting-text { margin: 0 auto 28px auto; max-width: 780px; }
+        #legacy-conn-back { display: inline-block; width: 260px; }
         #legacy-hint { margin: 8px auto 0 auto; max-width: 820px; font-size: 15px; color: #64748b; }
     </style>
-</head>
-
-<body>
-
-    <div id="legacy-screen">
-        <div class="lg-brand">KINOSOTA</div>
-        <div id="legacy-text">Включите «ТВ-мост» в KINOSOTA Player на компьютере и введите 6-значный код с экрана плеера</div>
-        <div id="pin-display"><span class="pin-cell" id="pin-cell-0"></span><span class="pin-cell" id="pin-cell-1"></span><span class="pin-cell" id="pin-cell-2"></span><span class="pin-cell" id="pin-cell-3"></span><span class="pin-cell" id="pin-cell-4"></span><span class="pin-cell" id="pin-cell-5"></span></div>
-        <div id="pin-keypad"><a class="pin-key" id="pad-0-0" href="#" onclick="legacyPadPress('1'); return false;">1</a><a class="pin-key" id="pad-0-1" href="#" onclick="legacyPadPress('2'); return false;">2</a><a class="pin-key" id="pad-0-2" href="#" onclick="legacyPadPress('3'); return false;">3</a><a class="pin-key" id="pad-1-0" href="#" onclick="legacyPadPress('4'); return false;">4</a><a class="pin-key" id="pad-1-1" href="#" onclick="legacyPadPress('5'); return false;">5</a><a class="pin-key" id="pad-1-2" href="#" onclick="legacyPadPress('6'); return false;">6</a><a class="pin-key" id="pad-2-0" href="#" onclick="legacyPadPress('7'); return false;">7</a><a class="pin-key" id="pad-2-1" href="#" onclick="legacyPadPress('8'); return false;">8</a><a class="pin-key" id="pad-2-2" href="#" onclick="legacyPadPress('9'); return false;">9</a><a class="pin-key" id="pad-3-0" href="#" onclick="legacyPadPress('del'); return false;">Стереть</a><a class="pin-key" id="pad-3-1" href="#" onclick="legacyPadPress('0'); return false;">0</a><a class="pin-key" id="pad-3-2" href="#" onclick="legacyPadPress('ok'); return false;">Подключить</a></div>
-        <div id="pin-status"></div>
-        <a id="legacy-back" class="pin-key" style="width:260px" tabindex="1" href="#" onclick="exitToRootApp(event); return false;">← Назад в MSX</a>
-        <div id="legacy-debug" style="white-space:pre;font-size:13px;color:#64748b;text-align:left;max-width:820px;margin:4px auto;"></div>
-        <div id="legacy-hint">Не подключается по коду? Введите в Start Parameter MSX напрямую: IP:порт с экрана плеера.</div>
-    </div>
-
-    <div id="main-page" class="page">
-
-        <a id="btn-back" class="back" tabindex="3" href="#" onclick="exitToRootApp(event); return false;">
-            ← НАЗАД В MSX
-        </a>
-
-        <div class="brand">KINOSOTA</div>
-        <div class="tagline">Ваше кино. Ваша коллекция.</div>
-
-        <div class="intro">
-            <div class="intro-title">Добро пожаловать</div>
-            <div class="intro-text">Выберите способ просмотра</div>
-        </div>
-
-        <div class="cards">
-
-            <a id="card-app" class="card" tabindex="1" target="_self" href="http://watch.scenrix.com/tv"
-                onclick="navigateToPortal(event);">
-
-                <img class="card-image" src="img/kinosota_app.jpg" width="220" height="276" alt="KINOSOTA">
-
-                <div class="card-title">ВОЙТИ В KINOSOTA</div>
-                <div class="card-text">
-                    Фильмы и сериалы на большом экране
-                </div>
-            </a>
-
-            <a id="card-android" class="card" tabindex="2" href="#" onclick="installAndroidTV(event); return false;">
-
-                <img class="card-image" src="img/kinosota_android_tv.jpg" width="220" height="276"
-                    alt="KINOSOTA Android TV">
-
-                <div class="card-title">УСТАНОВИТЬ НА ANDROID TV</div>
-                <div class="card-text">
-                    KINOSOTA всегда с вами
-                </div>
-            </a>
-
-        </div>
-
-        <div class="footer">БОЛЬШЕ ЧЕМ ПРОСТО КИНО</div>
-
-    </div>
-
-    <div id="toast"></div>
-
     <script>
         // ── Smart TV routing: modern TVs (Tizen / webOS / Android TV, Chromium 64+) go straight to /tv;
         //    legacy TVs (Orsay / NetCast / no ES modules or Proxy / Chrome < 64) see a notice about the PC "TV bridge". ──
@@ -497,6 +444,7 @@
             legacyOpen(lanUrl + '?d=' + encodeURIComponent(legacyDeviceId()) + '#tv_token=' + encodeURIComponent(token));
             setTimeout(function () {
                 if (!legacyMode || legacyBusy) return;
+                revealPinScreen();
                 setStatus('\u0421\u0442\u0440\u0430\u043d\u0438\u0446\u0430 \u043c\u043e\u0441\u0442\u0430 \u043d\u0435 \u043e\u0442\u043a\u0440\u044b\u043b\u0430\u0441\u044c. \u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u00ab\u041f\u043e\u0434\u043a\u043b\u044e\u0447\u0438\u0442\u044c\u00bb, \u0447\u0442\u043e\u0431\u044b \u043f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u044c.', 'error');
             }, 12000);
         }
@@ -545,6 +493,7 @@
                     probeLan(data.lan_url, function (reachable) {
                         if (!reachable) {
                             legacyBusy = false;
+                            revealPinScreen();
                             setStatus(LAN_UNREACHABLE, 'error');
                             return;
                         }
@@ -553,6 +502,7 @@
                     return;
                 }
                 legacyBusy = false;
+                revealPinScreen();
                 if (status === 401 || code === 'TV_DEVICE_REVOKED') {
                     clearToken();
                     setStatus('\u0422\u0435\u043b\u0435\u0432\u0438\u0437\u043e\u0440 \u043e\u0442\u0432\u044f\u0437\u0430\u043d \u043e\u0442 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430. \u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043d\u043e\u0432\u044b\u0439 \u043a\u043e\u0434 \u0438\u0437 KINOSOTA Player.', 'error');
@@ -624,6 +574,10 @@
         }
 
         function handleLegacyKey(e) {
+            if (connectingActive) {
+                if (isBackKey(e) || isEnterKey(e)) { exitToRootApp(e); if (e.preventDefault) e.preventDefault(); }
+                return;
+            }
             var digit = legacyDigitOf(e);
             if (digit) { legacyDigit(digit); if (e.preventDefault) e.preventDefault(); return; }
             var c = getCode(e);
@@ -640,23 +594,69 @@
             if (e.preventDefault) e.preventDefault();
         }
 
-        function showLegacyScreen() {
-            legacyMode = true;
+        var routeBooted = false;
+        var connectingActive = false;
+
+        function setClass(add, remove) {
+            var root = document.documentElement;
+            if (!root) return;
+            var cls = ' ' + String(root.className || '') + ' ';
+            for (var i = 0; i < remove.length; i++) cls = cls.split(' ' + remove[i] + ' ').join(' ');
+            for (var k = 0; k < add.length; k++) { if (cls.indexOf(' ' + add[k] + ' ') === -1) cls += add[k] + ' '; }
+            root.className = cls.replace(/^\s+|\s+$/g, '');
+        }
+
+        function showScreens(pin, conn, main) {
             var page = document.getElementById('main-page');
             var legacy = document.getElementById('legacy-screen');
-            if (page) page.style.display = 'none';
-            if (legacy) legacy.style.display = 'block';
+            var connecting = document.getElementById('legacy-connecting');
+            if (page) page.style.display = main ? 'block' : 'none';
+            if (legacy) legacy.style.display = pin ? 'block' : 'none';
+            if (connecting) connecting.style.display = conn ? 'block' : 'none';
+            connectingActive = !!conn;
+        }
+
+        // The PIN pad is shown directly (no token) or only after a failed reconnect (token present).
+        function revealPinScreen() {
+            legacyMode = true;
+            setClass(['is-legacy', 'is-legacy-pin'], ['is-legacy-conn']);
+            showScreens(true, false, false);
             var t = document.getElementById('toast');
             if (t) t.style.display = 'none';
             renderPin();
             renderPad();
-            if (loadToken()) legacyReconnect();
+        }
+
+        // Old TV with a saved token: one calm connecting screen, the PIN pad only if reconnect fails.
+        function showConnectingScreen() {
+            legacyMode = true;
+            setClass(['is-legacy', 'is-legacy-conn'], ['is-legacy-pin']);
+            showScreens(false, true, false);
+            var t = document.getElementById('toast');
+            if (t) t.style.display = 'none';
+        }
+
+        function showLegacyScreen() {
+            if (loadToken()) {
+                showConnectingScreen();
+                legacyReconnect();
+            } else {
+                revealPinScreen();
+            }
         }
 
         function renderTvRoute() {
             var card = document.getElementById('card-app');
             if (card) card.setAttribute('href', KINOSOTA_APP_URL);
             if (isUnsupportedLegacyTv()) showLegacyScreen();
+            else { setClass([], ['is-legacy', 'is-legacy-pin', 'is-legacy-conn']); showScreens(false, false, true); }
+        }
+
+        // Starts on DOMContentLoaded (not window.load: heavy images must not delay the first focus).
+        function startRoute() {
+            routeBooted = true;
+            renderTvRoute();
+            if (!legacyMode) updateFocus(0);
         }
 
         function showToast(msg) {
@@ -815,6 +815,7 @@
                 if (currentIndex === 2) updateFocus(0);
                 if (e.preventDefault) e.preventDefault();
             } else if (isEnterKey(e)) {
+                if (e.stopPropagation) e.stopPropagation();
                 if (currentIndex === 0) {
                     navigateToPortal(e);
                 } else if (currentIndex === 1) {
@@ -840,16 +841,20 @@
             }
         } catch (e) { }
 
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!routeBooted) startRoute();
+        });
+
+        // Fallback for runtimes that never deliver DOMContentLoaded to a head script.
         window.addEventListener('load', function () {
-            renderTvRoute();
-            setTimeout(function () {
-                updateFocus(0);
-            }, 80);
+            if (!routeBooted) startRoute();
         });
 
         window.addEventListener('pageshow', function () {
             isNavigating = false;
-            renderTvRoute();
+            if (!routeBooted) startRoute();
+            else if (legacyMode && !connectingActive && !loadToken()) revealPinScreen();
+            else renderTvRoute();
             var t = document.getElementById('toast');
             if (t) t.style.display = 'none';
             var card = document.getElementById('card-app');
@@ -862,9 +867,83 @@
                     img.style.boxShadow = '';
                 }
             }
-            updateFocus(0);
+            if (!legacyMode) updateFocus(0);
         });
+
+        // Synchronous pre-paint classes: html.is-legacy hides #main-page from the very first frame.
+        (function () {
+            var legacy = false;
+            try { legacy = isUnsupportedLegacyTv(); } catch (e) { legacy = false; }
+            if (legacy) setClass(['is-legacy', loadToken() ? 'is-legacy-conn' : 'is-legacy-pin'], []);
+        })();
     </script>
+</head>
+
+<body>
+
+    <div id="legacy-screen">
+        <div class="lg-brand">KINOSOTA</div>
+        <div id="legacy-text">Включите «ТВ-мост» в KINOSOTA Player на компьютере и введите 6-значный код с экрана плеера</div>
+        <div id="pin-display"><span class="pin-cell" id="pin-cell-0"></span><span class="pin-cell" id="pin-cell-1"></span><span class="pin-cell" id="pin-cell-2"></span><span class="pin-cell" id="pin-cell-3"></span><span class="pin-cell" id="pin-cell-4"></span><span class="pin-cell" id="pin-cell-5"></span></div>
+        <div id="pin-keypad"><a class="pin-key" id="pad-0-0" href="#" onclick="legacyPadPress('1'); return false;">1</a><a class="pin-key" id="pad-0-1" href="#" onclick="legacyPadPress('2'); return false;">2</a><a class="pin-key" id="pad-0-2" href="#" onclick="legacyPadPress('3'); return false;">3</a><a class="pin-key" id="pad-1-0" href="#" onclick="legacyPadPress('4'); return false;">4</a><a class="pin-key" id="pad-1-1" href="#" onclick="legacyPadPress('5'); return false;">5</a><a class="pin-key" id="pad-1-2" href="#" onclick="legacyPadPress('6'); return false;">6</a><a class="pin-key" id="pad-2-0" href="#" onclick="legacyPadPress('7'); return false;">7</a><a class="pin-key" id="pad-2-1" href="#" onclick="legacyPadPress('8'); return false;">8</a><a class="pin-key" id="pad-2-2" href="#" onclick="legacyPadPress('9'); return false;">9</a><a class="pin-key" id="pad-3-0" href="#" onclick="legacyPadPress('del'); return false;">Стереть</a><a class="pin-key" id="pad-3-1" href="#" onclick="legacyPadPress('0'); return false;">0</a><a class="pin-key" id="pad-3-2" href="#" onclick="legacyPadPress('ok'); return false;">Подключить</a></div>
+        <div id="pin-status"></div>
+        <a id="legacy-back" class="pin-key" style="width:260px" tabindex="1" href="#" onclick="exitToRootApp(event); return false;">← Назад в MSX</a>
+        <div id="legacy-debug" style="white-space:pre;font-size:13px;color:#64748b;text-align:left;max-width:820px;margin:4px auto;"></div>
+        <div id="legacy-hint">Не подключается по коду? Введите в Start Parameter MSX напрямую: IP:порт с экрана плеера.</div>
+    </div>
+
+    <div id="legacy-connecting">
+        <div class="lg-brand">KINOSOTA</div>
+        <div id="legacy-connecting-text">Телевизор привязан. Подключаемся к вашему ПК…</div>
+        <a id="legacy-conn-back" class="pin-key focused" tabindex="1" href="#" onclick="exitToRootApp(event); return false;">← Назад в MSX</a>
+    </div>
+
+    <div id="main-page" class="page">
+
+        <a id="btn-back" class="back" tabindex="3" href="#" onclick="exitToRootApp(event); return false;">
+            ← НАЗАД В MSX
+        </a>
+
+        <div class="brand">KINOSOTA</div>
+        <div class="tagline">Ваше кино. Ваша коллекция.</div>
+
+        <div class="intro">
+            <div class="intro-title">Добро пожаловать</div>
+            <div class="intro-text">Выберите способ просмотра</div>
+        </div>
+
+        <div class="cards">
+
+            <a id="card-app" class="card" tabindex="1" target="_self" href="http://watch.scenrix.com/tv"
+                onclick="navigateToPortal(event);">
+
+                <img class="card-image" src="img/kinosota_app.jpg" width="220" height="276" alt="KINOSOTA">
+
+                <div class="card-title">ВОЙТИ В KINOSOTA</div>
+                <div class="card-text">
+                    Фильмы и сериалы на большом экране
+                </div>
+            </a>
+
+            <a id="card-android" class="card" tabindex="2" href="#" onclick="installAndroidTV(event); return false;">
+
+                <img class="card-image" src="img/kinosota_android_tv.jpg" width="220" height="276"
+                    alt="KINOSOTA Android TV">
+
+                <div class="card-title">УСТАНОВИТЬ НА ANDROID TV</div>
+                <div class="card-text">
+                    KINOSOTA всегда с вами
+                </div>
+            </a>
+
+        </div>
+
+        <div class="footer">БОЛЬШЕ ЧЕМ ПРОСТО КИНО</div>
+
+    </div>
+
+    <div id="toast"></div>
+
 
 </body>
 

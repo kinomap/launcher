@@ -34,11 +34,12 @@ function boot(opts) {
     if (!elements[id]) {
       elements[id] = {
         id: id, style: {}, innerText: '', className: '', _attrs: {},
-        classList: { add: function () {}, remove: function () {} },
+        classes: [], classList: { add: function (c) { this.owner.classes.push(c); }, remove: function (c) { var i = this.owner.classes.indexOf(c); if (i !== -1) this.owner.classes.splice(i, 1); } },
         setAttribute: function (k, v) { this._attrs[k] = v; }, getAttribute: function (k) { return this._attrs[k] || null; },
         querySelector: function () { return el(id + ':child'); }, focus: function () {}
       };
     }
+    elements[id].classList.owner = elements[id];
     return elements[id];
   }
 
@@ -60,8 +61,9 @@ function boot(opts) {
   if (store) win.localStorage = { getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); } };
   else win.localStorage = { getItem: function () { throw new Error('denied'); }, setItem: function () { throw new Error('denied'); } };
   win.Proxy = function () {};
+  var docEl = { className: '' };
   var doc = {
-    getElementById: el, createElement: function () { return { noModule: false }; },
+    documentElement: docEl, getElementById: el, createElement: function () { return { noModule: false }; },
     addEventListener: function (n, f) { listeners.document[n] = f; }
   };
   win.window = win;
@@ -72,6 +74,11 @@ function boot(opts) {
     JSON: JSON, Math: Math, Date: Date, encodeURIComponent: encodeURIComponent, parseInt: parseInt, String: String, console: console
   });
   vm.runInContext(src, ctx);
+  var firstPaintClass = docEl.className;
+  if (listeners.document.DOMContentLoaded) listeners.document.DOMContentLoaded();
+  var classAfterDcl = docEl.className;
+  var focusAfterDcl = el('card-app').classes.slice();
+  var requestsAfterDcl = xhrs.length;
   if (listeners.window.load) listeners.window.load();
   if (listeners.window.pageshow) listeners.window.pageshow();
 
@@ -85,7 +92,7 @@ function boot(opts) {
     pin: function () { var s = ''; for (var i = 0; i < 6; i++) s += el('pin-cell-' + i).innerText; return s; },
     status: function () { return el('pin-status').innerText; },
     statusClass: function () { return el('pin-status').className; },
-    ctx: ctx
+    ctx: ctx, docEl: docEl, firstPaintClass: firstPaintClass, classAfterDcl: classAfterDcl, focusAfterDcl: focusAfterDcl, requestsAfterDcl: requestsAfterDcl
   };
   return api;
 }
@@ -425,6 +432,97 @@ test('debug=1 prints pairing steps without codes or tokens', function () {
   tv.xhrs[0].reply(200, GOOD);
   var text = tv.el('legacy-debug').innerText;
   assert(text.indexOf('/api/v1/tv/bridge/claim -> 200') !== -1 && text.indexOf('482917') === -1);
+});
+
+// ── 0.4.2: one clean screen at start (no Launcher -> PIN -> portal flicker) ──
+var MODERN = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.106 TV Safari/537.36';
+
+test('0.4.2 the whole script lives in <head> and the mode class is set synchronously before the first paint', function () {
+  var headEnd = html.indexOf('</head>');
+  assert(html.indexOf('<script>') > 0 && html.indexOf('<script>') < headEnd, 'script must be in <head>');
+  assert.strictEqual((html.match(/<script>/g) || []).length, 1);
+  assert(html.indexOf('html.is-legacy #main-page { display: none; }') !== -1);
+  var old = boot();
+  assert(/is-legacy/.test(old.firstPaintClass) && /is-legacy-pin/.test(old.firstPaintClass), 'class before DOMContentLoaded: ' + old.firstPaintClass);
+});
+
+test('0.4.2 case A: a modern TV sees only #main-page, no legacy class, focus on #card-app at DOMContentLoaded', function () {
+  var tv = boot({ ua: MODERN });
+  assert.strictEqual(tv.firstPaintClass, '');
+  assert.strictEqual(tv.docEl.className, '');
+  assert.strictEqual(tv.el('legacy-screen').style.display, 'none');
+  assert.strictEqual(tv.el('legacy-connecting').style.display, 'none');
+  assert.strictEqual(tv.el('main-page').style.display, 'block');
+  assert(tv.focusAfterDcl.indexOf('focused') !== -1, 'focus must be set on DOMContentLoaded, before window.load');
+  assert.strictEqual(tv.xhrs.length, 0);
+});
+
+test('0.4.2 case B: old TV with a token sees only the connecting screen, no PIN pad, reconnect runs at once', function () {
+  var tv = boot(paired());
+  assert(/is-legacy-conn/.test(tv.firstPaintClass) && !/is-legacy-pin/.test(tv.firstPaintClass));
+  assert.strictEqual(tv.el('main-page').style.display, 'none');
+  assert.strictEqual(tv.el('legacy-screen').style.display, 'none');
+  assert.strictEqual(tv.el('legacy-connecting').style.display, 'block');
+  assert.strictEqual(tv.requestsAfterDcl, 1);
+  assert.strictEqual(tv.xhrs[0].url, RECONNECT_URL);
+  assert(html.indexOf('Подключаемся к вашему ПК') !== -1 && html.indexOf('legacy-conn-back') !== -1);
+  // success: straight into the portal, never through the PIN pad
+  tv.xhrs[0].reply(200, { status: 'ready', lan_url: LAN, tv_token: 'new.tv.token' });
+  tv.xhrs[1].reply(200, { ok: true });
+  assert.strictEqual(tv.navigations.length, 1);
+  assert.strictEqual(tv.el('legacy-screen').style.display, 'none');
+  assert.strictEqual(tv.el('main-page').style.display, 'none');
+});
+
+test('0.4.2 case B: the PIN pad appears only after reconnect errors (409, 401, 0, LAN unreachable)', function () {
+  [[409, { detail: { code: 'BRIDGE_OFFLINE' } }], [401, { detail: { code: 'TV_DEVICE_REVOKED' } }], [0, null]].forEach(function (c) {
+    var tv = boot(paired());
+    assert.strictEqual(tv.el('legacy-screen').style.display, 'none');
+    tv.xhrs[0].reply(c[0], c[1]);
+    assert.strictEqual(tv.el('legacy-screen').style.display, 'block');
+    assert.strictEqual(tv.el('legacy-connecting').style.display, 'none');
+    assert.strictEqual(tv.statusClass(), 'error');
+    assert(/is-legacy-pin/.test(tv.docEl.className) && !/is-legacy-conn/.test(tv.docEl.className));
+  });
+  var lan = boot(paired());
+  lan.xhrs[0].reply(200, { status: 'ready', lan_url: LAN, tv_token: 'new.tv.token' });
+  assert.strictEqual(lan.el('legacy-screen').style.display, 'none');
+  lan.xhrs[1].reply(0, null);
+  assert.strictEqual(lan.el('legacy-screen').style.display, 'block');
+  assert.strictEqual(lan.navigations.length, 0);
+});
+
+test('0.4.2 case B: Back / OK on the connecting screen return to MSX', function () {
+  var tv = boot(Object.assign({ tvx: true }, paired()));
+  assert.strictEqual(tv.key({ code: 27 }), true);
+  assert(tv.navigations.indexOf('TVX:back') !== -1);
+  var tv2 = boot(Object.assign({ tvx: true }, paired()));
+  tv2.key({ code: 13 });
+  assert(tv2.navigations.indexOf('TVX:back') !== -1);
+  assert.strictEqual(tv2.xhrs.length, 1);
+});
+
+test('0.4.2 case C: old TV without a token sees only the PIN pad from the first frame, pad focus set at DOMContentLoaded', function () {
+  var tv = boot();
+  assert(/is-legacy-pin/.test(tv.firstPaintClass) && !/is-legacy-conn/.test(tv.firstPaintClass));
+  assert.strictEqual(tv.el('main-page').style.display, 'none');
+  assert.strictEqual(tv.el('legacy-screen').style.display, 'block');
+  assert.strictEqual(tv.el('legacy-connecting').style.display, 'none');
+  assert.strictEqual(tv.el('pad-0-1').className, 'pin-key focused', 'pad focus is rendered at start');
+  assert.strictEqual(tv.requestsAfterDcl, 0);
+  assert.strictEqual(tv.xhrs.length, 0);
+});
+
+test('0.4.2 a double OK on the main card opens the portal once', function () {
+  var tv = boot({ ua: MODERN, tvx: true });
+  tv.key({ code: 13 }); tv.key({ code: 13 });
+  assert.strictEqual(tv.navigations.length, 1);
+});
+
+test('0.4.2 the launcher stays ES5-safe: no backdrop-filter, var(), clamp(), calc(), emoji', function () {
+  var css = /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+  assert(!/backdrop-filter|var\(|clamp\(|calc\(/.test(css), 'unsafe CSS');
+  assert(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(html.replace(/[\u2190-\u2193\u2026]/g, '')), 'emoji in UI');
 });
 
 var failed = 0;
